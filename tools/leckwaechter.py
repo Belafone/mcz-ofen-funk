@@ -1,6 +1,8 @@
 """Leck-Wächter: sucht in einem Ordner nach allem, was nie veröffentlicht werden darf.
 Aufruf: python3 -I tools/leckwaechter.py <ordner> <secrets.yaml> <private-liste> [--liste veroeffentlichen.liste]
 Exit 0 = sauber, 1 = Fund(e), 2 = eigener Fehler (gilt NIE als sauber).
+Nach einem Passwortwechsel die ALTEN Werte in die private Liste aufnehmen – sonst erkennt der Wächter sie
+in älteren Commits nicht mehr.
 Gesucht wird nach: Werten aus secrets.yaml (mehrzeilige/leere Werte = Abbruch), Zeilen der privaten Liste (Name, Mail, Pfade; Groß/klein egal),
 der Funkadresse in allen Darstellungen (hex, 0x-Liste, dezimal, Bits, 11-Bit-Blöcke, Funkfolge H/L auch
 invertiert und über Zeilen verteilt) und Prüfsummen, die zur echten Adresse passen.
@@ -24,7 +26,9 @@ def lies_secrets(pfad):
             raise ValueError(f'{schluessel}: leerer oder mehrzeiliger Wert in secrets.yaml')
         if schluessel == 'mcz_adresse':
             adresse = adresse_aus_text(wert)
-        elif len(wert) >= 4:
+        elif len(wert) < 8:   # kurze Werte ließen sich nicht sinnvoll suchen (und sind als Passwort zu schwach)
+            raise ValueError(f'{schluessel}: Wert kürzer als 8 Zeichen – bitte längeres Geheimnis')
+        else:
             werte.append(wert)
     if adresse is None:
         raise ValueError('mcz_adresse fehlt in secrets.yaml')
@@ -39,7 +43,7 @@ def adress_muster(a):
     h = [f'{b:02x}' for b in a]
     bits = [f'{b:08b}' for b in a]
     trenn = r'[^0-9a-f]{0,6}'                       # Leerzeichen, Doppelpunkt, ", 0x" …
-    bit_trenn = r'[01]{0,3}[\s,_\'"+]*'               # nichts, Leerzeichen oder Rest eines 11-Bit-Blocks
+    bit_trenn = r'[01]{0,3}[\s,_\'"+]*(?:0b)?'        # nichts, Leerzeichen, Rest eines 11-Bit-Blocks, 0b-Präfix
     muster = [
         ('Adresse (hex)', re.compile(r'(?<![0-9a-f])(0x)?' + trenn.join(['(0x)?' + x for x in h])[5:], re.I)),
         ('Adresse (dezimal)', re.compile(r'\b' + r'\D{1,4}'.join(str(b) for b in a) + r'\b')),

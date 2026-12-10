@@ -136,7 +136,11 @@ void MczOfen::check_timer_() {
 
 void MczOfen::loop() {
   const uint32_t now_ms = millis();
-  if (now_ms < START_DELAY_MS || now_ms - this->last_tick_ms_ < TICK_MS) return;
+  if (!this->gestartet_) {                    // Startverzögerung nur einmal (nicht nach dem millis()-Überlauf)
+    if (now_ms < START_DELAY_MS) return;
+    this->gestartet_ = true;
+  }
+  if (now_ms - this->last_tick_ms_ < TICK_MS) return;
   this->last_tick_ms_ = now_ms;
 
   if (this->first_tick_) {
@@ -207,10 +211,16 @@ void MczOfen::loop() {
     this->next_send_ms_ = now_ms;
   }
 
-  if (this->pending_ > 0 && now_ms >= this->next_send_ms_ &&
+  // Zeitvergleich als Differenz: übersteht den millis()-Überlauf (direktes >= würde danach ~49 Tage blockieren)
+  if (this->pending_ > 0 && (int32_t) (now_ms - this->next_send_ms_) >= 0 &&
       (this->last_tx_ms_ == 0 || now_ms - this->last_tx_ms_ >= MIN_GAP_MS)) {
-    const uint32_t minute = now_ms / 60000;
-    if (!this->budget_.erlaubt(minute)) {       // Sendezeit-Budget erschöpft: später senden, nicht verwerfen
+    // Minuten überlaufsicher weiterzählen (Differenz unsigned bleibt auch über den Überlauf korrekt)
+    const uint32_t vergangen = (now_ms - this->minute_ms_) / 60000;
+    this->minute_ += vergangen;
+    this->minute_ms_ += vergangen * 60000;
+    const uint32_t minute = this->minute_;
+    // Sendezeit-Budget erschöpft: später senden, nicht verwerfen. „Aus“ wartet nie.
+    if (mcz::brauchtBudget(this->wanted_) && !this->budget_.erlaubt(minute)) {
       if (!this->budget_gemeldet_) this->log_("Sendezeit-Budget (300/h) erschöpft – sende, sobald wieder frei");
       this->budget_gemeldet_ = true;
       return;

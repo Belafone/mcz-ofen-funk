@@ -195,10 +195,12 @@ async function post(key, action, param, value) {
   const q = param ? `?${param}=${encodeURIComponent(value)}` : '';
   const url = `${API}/${domain}/${encodeURIComponent(name)}/${action}${q}`;
   let err;
-  const versuche = key === E.mode ? 1 : 2;
+  const betriebsart = key === E.mode;
+  const versuche = betriebsart ? 1 : 2;
   for (let versuch = 1; versuch <= versuche; versuch++) {
     try {
-      const r = await fetch(url, { method: 'POST' });
+      // Betriebsart mit Zeitlimit: Ein hängender Auftrag darf ein späteres „Aus“ nicht aufhalten.
+      const r = await fetch(url, betriebsart ? { method: 'POST', signal: AbortSignal.timeout(5000) } : { method: 'POST' });
       if (r.ok) return;
       if (r.status === 401) { location.href = API + '/login'; return; }   // Anmeldung weg → neu anmelden
       err = new Error('ESP antwortet ' + r.status);
@@ -214,6 +216,7 @@ let hintT;
 function hint(t, ms = 4000) { const h = $('#hint'); h.textContent = t; clearTimeout(hintT); hintT = setTimeout(() => h.textContent = '', ms); }
 
 let armed = null, armT, sollT, sollV;
+let modusKette = Promise.resolve();
 function wire() {
   $('#seg').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -228,7 +231,9 @@ function wire() {
       return;
     }
     armed = null; b.classList.remove('arm'); b.classList.add('busy'); hint('');
-    post(E.mode, 'set', 'option', m);
+    // Strikt nacheinander: Der nächste Wechsel startet erst, wenn der vorige angekommen oder gescheitert ist.
+    // So kann ein verzögertes älteres „Manuell“ kein späteres „Aus“ überholen.
+    modusKette = modusKette.then(() => post(E.mode, 'set', 'option', m));
   };
   $('#pips').onclick = e => {
     const b = e.target.closest('button[data-s]'); if (!b) return;

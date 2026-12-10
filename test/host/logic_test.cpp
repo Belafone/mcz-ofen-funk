@@ -78,6 +78,16 @@ int main() {
     SendeBudget c;
     for (uint32_t m = 0; m < 600; m++) { CHECK(c.erlaubt(m), "Dauerbetrieb Minute %u", m); c.zaehle(m); }
     CHECK(c.erlaubt(100000), "großer Zeitsprung: alles frei");
+    SendeBudget d;
+    for (uint32_t k = 0; k < MAX_SENDUNGEN_STUNDE; k++) d.zaehle(500);
+    CHECK(!d.erlaubt(10), "Minute läuft rückwärts: Budget bleibt gesperrt (nicht alles vergessen)");
+    CHECK(!d.erlaubt(559), "danach weiter gesperrt bis eine Stunde um ist");
+    CHECK(d.erlaubt(560), "nach einer Stunde frei");
+  }
+  {
+    Packet aus = offPacket(ADDR_TEST), an = buildPacket(ADDR_TEST, true, 2, 6, 6);
+    CHECK(!brauchtBudget(aus), "Aus wartet nie auf das Sendebudget");
+    CHECK(brauchtBudget(an), "Ein/Ändern zählt aufs Budget");
   }
   printf("%s\n", fails ? "FEHLER" : "Logik: alles OK");
   return fails ? 1 : 0;

@@ -520,7 +520,7 @@ void handleCommand(String line) {
       const uint8_t neu[3] = {(uint8_t)a, (uint8_t)b, (uint8_t)c};
       if (mcz::istPlatzhalter(neu)) { Serial.println(F("Das ist der Platzhalter – die Adresse DEINER Fernbedienung eingeben.")); return; }
       memcpy(txAddr, neu, 3); haveTxAddr = true;
-      txAddrEmpfangen = haveLastRx && memcmp(lastRx.b, txAddr, 3) == 0;
+      txAddrEmpfangen = false;   // Gegenprobe NACH dem Setzen: erst ein neues Paket der eigenen Fernbedienung zählt
     } else if (!arg.isEmpty()) { Serial.println(F("addr XX XX XX  (eigene Funkadresse, 3 Bytes hex)")); return; }
     // Adresse bewusst nicht zurückgeben (Bildschirmfotos, Logs)
     Serial.printf("Eigene Adresse: %s\n", !haveTxAddr ? "NICHT gesetzt – Senden gesperrt"

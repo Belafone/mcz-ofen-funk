@@ -65,6 +65,9 @@ class MczOfen : public Component {
   uint32_t last_tx_ms_{0};
   mcz::SendeBudget budget_;       // höchstens 300 Sendungen je Stunde
   bool budget_gemeldet_{false};
+  uint32_t minute_{0};            // eigene Minutenzählung: übersteht den millis()-Überlauf nach 49,7 Tagen
+  uint32_t minute_ms_{0};
+  bool gestartet_{false};
   uint32_t last_tick_ms_{0};
   uint32_t last_auto_ms_{0};
   uint32_t last_temp_ms_{0};      // Zeitpunkt des letzten gültigen Messwerts

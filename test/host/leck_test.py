@@ -85,6 +85,9 @@ class Waechter(unittest.TestCase):
         self.datei('a.md', ' '.join(f'+{400 + i} -{420 + i}' for i in range(15)) + '\n'); self.assertEqual(self.lauf(), 1)
     def test_secrets_blockwert_mit_einrueckung(self):
         open(self.secrets, 'a').write('wifi_password: |2\n    geheim-zeile\n'); self.assertEqual(self.lauf(), 2)
+    def test_bits_0b(self): self.datei('a.h', '{0b00010010, 0b00110100, 0b01010110}\n'); self.assertEqual(self.lauf(), 1)
+    def test_secrets_kurz(self):  # kurze Passwörter würden nicht gesucht -> Abbruch statt „sauber“
+        open(self.secrets, 'a').write('ota_password: "abc"\n'); self.assertEqual(self.lauf(), 2)
     def test_git_ordner_wird_ignoriert(self):
         self.datei('.git/config', 'url = 12 34 56'); self.assertEqual(self.lauf(), 0)
 

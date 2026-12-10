@@ -87,6 +87,7 @@ struct SendeBudget {
   uint16_t pro_minute[60]{};
   uint32_t letzte{0};
   void vorruecken(uint32_t minute) {
+    if (minute < letzte) return;   // Zeit läuft nie rückwärts (Aufrufer zählt überlaufsicher); sonst nichts vergessen
     if (minute - letzte >= 60) { for (auto &x : pro_minute) x = 0; }
     else { for (uint32_t m = letzte + 1; m <= minute; m++) pro_minute[m % 60] = 0; }
     if (minute > letzte) letzte = minute;
@@ -97,8 +98,10 @@ struct SendeBudget {
     for (auto x : pro_minute) summe += x;
     return summe < MAX_SENDUNGEN_STUNDE;
   }
-  void zaehle(uint32_t minute) { vorruecken(minute); pro_minute[minute % 60]++; }
+  void zaehle(uint32_t minute) { vorruecken(minute); pro_minute[(minute < letzte ? letzte : minute) % 60]++; }
 };
+// „Aus“ wartet nie auf das Budget – Ausschalten muss immer sofort möglich sein (zählt aber mit).
+inline bool brauchtBudget(const Packet &p) { return p.b[3] & 1; }
 
 struct Wunsch {
   bool on;
