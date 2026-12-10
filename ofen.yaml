@@ -1,0 +1,203 @@
+# MCZ Nima Air (Comfort-Air-Reihe) – Steuerung per ESP8266 + CC1101 (Testbetrieb, ohne Home Assistant)
+# Anleitung: README.md, Hardware: docs/hardware.md, Protokoll: docs/protokoll.md
+esphome:
+  name: ofen
+  friendly_name: MCZ Ofen
+
+esp8266:
+  board: nodemcuv2
+  restore_from_flash: true        # Einstellungen überleben Neustart/Stromausfall
+
+preferences:
+  flash_write_interval: 5min      # Flash schonen: höchstens alle 5 min schreiben
+# ACHTUNG ESP8266: Gespeicherte Werte liegen der Reihe nach im Flash (Platz wird in Setup-Reihenfolge
+# vergeben). Neue Entitäten mit restore NUR UNTEN anfügen, nie dazwischen – sonst verrutschen alle
+# folgenden Speicherplätze und deren Werte fallen auf initial_value zurück (passiert am 21.11.2026).
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [mcz_ofen, ofen_login]
+
+logger:
+  level: INFO
+
+# Kein WLAN fest eingetragen: beim ersten Start öffnet der ESP den Hotspot „Ofen-Setup“,
+# dort wählt man das Heim-WLAN (Captive Portal). Die Zugangsdaten bleiben im ESP.
+wifi:
+  ap:
+    ssid: "Ofen-Setup"
+    password: !secret ap_password
+
+captive_portal:
+
+web_server:
+  port: 80
+  version: 3
+  # Eigene Oberfläche (web/ofen-ui.js) in der Firmware, läuft ohne Internet.
+  # Leeres js_url = die Standard-Oberfläche von oi.esphome.io wird nicht geladen.
+  js_include: web/ofen-ui.js
+  js_url: ""
+  auth:
+    username: ofen
+    password: !secret web_password
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+time:
+  - platform: sntp
+    id: zeit
+    timezone: Europe/Berlin
+
+spi:
+  clk_pin: D5
+  mosi_pin: D7
+  miso_pin: D6
+
+cc1101:
+  id: funk
+  cs_pin: D8
+  gdo0_pin:                       # D1 teilen sich cc1101 und remote_transmitter (gewollt:
+    number: D1                    # cc1101 schaltet den Pin zwischen Empfang und Senden um)
+    allow_other_uses: true
+  frequency: 434.48MHz            # gemessen (Handbuch: 434,5 MHz)
+  modulation_type: ASK/OOK
+  output_power: 0                 # dBm, reicht nachweislich (Phase 4)
+  symbol_rate: 20000              # wie in der Mess-Firmware, die am Ofen funktioniert hat
+
+remote_transmitter:
+  id: sender
+  pin:
+    number: D1
+    allow_other_uses: true
+  carrier_duty_percent: 100%      # kein Unterträger: Pin HIGH = Sender an (OOK)
+  on_transmit:
+    - cc1101.begin_tx: funk
+  on_complete:
+    - cc1101.begin_rx: funk
+
+sensor:
+  - platform: dht
+    model: DHT11
+    pin: D4
+    update_interval: 30s
+    temperature:
+      name: "Raumtemperatur"
+      id: raumtemp
+    humidity:
+      name: "Luftfeuchte"
+  - platform: wifi_signal
+    name: "WLAN-Signal"
+    update_interval: 60s
+
+select:
+  - platform: template
+    id: betriebsart
+    name: "Betriebsart"
+    options: ["Aus", "Manuell", "Auto"]   # Reihenfolge = mcz::Mode (Timer ist ein eigener Schalter)
+    initial_option: "Aus"
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: timer_start
+    name: "Timer startet mit"
+    options: ["Manuell", "Auto"]
+    initial_option: "Manuell"
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: luefter1
+    name: "Lüfter 1"
+    options: ["aus", "1", "2", "3", "4", "5", "auto"]   # Index = Lüfterwert
+    initial_option: "auto"
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: luefter2
+    name: "Lüfter 2"
+    options: ["aus", "1", "2", "3", "4", "5", "auto"]
+    initial_option: "auto"
+    optimistic: true
+    restore_value: true
+
+number:
+  - platform: template
+    id: brennstufe
+    name: "Brennstufe (Manuell, Timer)"
+    min_value: 1
+    max_value: 4                  # Leitplanke: 5 gar nicht wählbar
+    step: 1
+    initial_value: 2
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: solltemp
+    name: "Solltemperatur (Auto)"
+    min_value: 15
+    max_value: 26
+    step: 0.5
+    initial_value: 21
+    unit_of_measurement: "°C"
+    optimistic: true
+    restore_value: true
+
+datetime:
+  - platform: template
+    id: timer_ein
+    type: time
+    name: "Timer ein"
+    optimistic: true
+    restore_value: true
+    initial_value: "06:00"
+  - platform: template
+    id: timer_aus
+    type: time
+    name: "Timer aus"
+    optimistic: true
+    restore_value: true
+    initial_value: "08:30"
+
+# Timer = Zeitschaltuhr: stellt zur Einschaltzeit die Betriebsart auf „Timer startet mit“,
+# zur Ausschaltzeit auf Aus. Verpasstes EIN wird nie nachgeholt, verpasstes AUS schon (Uhrsprung).
+# Nach jedem Neustart steht die Betriebsart auf Aus (Sicherheit, siehe mcz_ofen.cpp).
+switch:
+  - platform: template
+    id: timer_aktiv
+    name: "Timer aktiv"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+button:
+  - platform: template
+    name: "Erneut senden"
+    on_press:
+      - lambda: id(ofen).resend();
+
+mcz_ofen:
+  id: ofen
+  transmitter_id: sender
+  temperature_id: raumtemp
+  time_id: zeit
+  mode_id: betriebsart
+  stufe_id: brennstufe
+  luefter1_id: luefter1
+  luefter2_id: luefter2
+  soll_id: solltemp
+  timer_ein_id: timer_ein
+  timer_aus_id: timer_aus
+  timer_aktiv_id: timer_aktiv
+  timer_start_id: timer_start
+  last_sent:
+    name: "Zuletzt gesendet"
+  regelung:
+    name: "Regelung"
+  verlauf:
+    name: "Verlauf"
+  adresse: !secret mcz_adresse     # angelernte Funkadresse (3 Bytes), nie ins Repo
+
+# Login-Seite /login: ohne Anmeldung erreichbar (enthält keine Daten), Formular für Bitwarden +
+# „Auf diesem Handy merken“. Am Handy Lesezeichen ofen.local/login benutzen.
+ofen_login:

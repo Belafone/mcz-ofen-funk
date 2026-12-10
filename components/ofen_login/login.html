@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ofen – Anmelden</title>
+<style>
+:root{--bg:#120e0b;--iron:#1d1713;--line:#3a3028;--txt:#f3e9df;--dim:#b3a495;--ember:#ff6b1a;--bad:#ff5a4f;
+--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--sans:-apple-system,"Segoe UI",system-ui,"Noto Sans",sans-serif}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--txt);font:16px/1.4 var(--sans);min-height:100svh;display:grid;place-items:center;padding:24px}
+main{width:100%;max-width:340px;display:grid;gap:20px}
+h1{font:600 32px var(--serif);letter-spacing:.02em}
+form{display:grid;gap:14px;background:var(--iron);border:1px solid var(--line);border-radius:14px;padding:20px}
+label{display:grid;gap:6px;color:var(--dim);font-size:14px}
+input[type=text],input[type=password]{font:inherit;color:var(--txt);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px}
+input:focus{outline:2px solid var(--ember);outline-offset:1px}
+.chk{display:flex;align-items:center;gap:10px;color:var(--txt);font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--ember)}
+button{font:600 16px var(--sans);color:#1a0f08;background:var(--ember);border:0;border-radius:10px;padding:14px;cursor:pointer}
+button:disabled{opacity:.6}
+#msg{min-height:1.4em;font-size:14px;color:var(--dim)}
+#msg.bad{color:var(--bad)}
+a{color:var(--dim);font-size:14px;justify-self:start}
+</style>
+</head>
+<body>
+<main>
+  <h1>Ofen</h1>
+  <form id="f">
+    <label>Name<input id="n" type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" value="ofen" required></label>
+    <label>Passwort<input id="p" type="password" name="password" autocomplete="current-password" required></label>
+    <label class="chk"><input id="m" type="checkbox" checked> Auf diesem Handy merken</label>
+    <button id="b">Anmelden</button>
+    <p id="msg" role="status"></p>
+  </form>
+  <a id="v" href="/login?vergessen">Gespeichertes Passwort vergessen</a>
+</main>
+<script>/*LOGIN_JS*/</script>
+<script>
+const $ = s => document.querySelector(s), L = OfenLogin;
+const msg = (t, bad) => { const m = $('#msg'); m.textContent = t; m.classList.toggle('bad', !!bad); };
+
+// Prüfpunkt: kleiner geschützter Wert (57 Bytes). credentials:'omit' = Chromes gemerkte Anmeldung
+// nicht mitschicken, nur unseren Header → bei 401 soll Chrome kein eigenes Fenster öffnen.
+// location.origin statt relativer Adresse: Seite kann als http://name:pw@host/login offen sein.
+async function pruefe(name, pw) {
+  try {
+    const r = await fetch(location.origin + '/sensor/WLAN-Signal', {
+      credentials: 'omit', cache: 'no-store', headers: { Authorization: L.basicHeader(name, pw) },
+    });
+    return { erg: L.bewerte(r.status), status: r.status };
+  } catch (_) { return { erg: 'offline' }; }
+}
+const problem = p => p.erg === 'offline' ? 'Ofen nicht erreichbar. Bist du im Heim-WLAN?'
+  : `Ofen antwortet mit Fehler ${p.status}. Bitte später nochmal.`;
+// Relative Links erben auf einer als http://name:pw@host/login geöffneten Seite die Zugangsdaten
+// (Gutachten Mistral, Befund 3) → Ziel fest auf die Adresse ohne Zugangsdaten setzen.
+$('#v').href = location.origin + '/login?vergessen';
+const weiter = (name, pw) => location.replace(L.zielAdresse(name, pw, location.host));
+// Schon der Zugriff auf localStorage kann werfen (Cookies blockiert) → dann null; login.js fängt das ab.
+const speicher = (() => { try { return localStorage; } catch (_) { return null; } })();
+const vergiss = () => L.vergiss(speicher);
+const gemerkt = () => L.gemerkt(speicher);
+
+// Hat man selbst abgeschickt, zählt nur noch das: eine späte Antwort der automatischen Prüfung
+// (altes gemerktes Passwort) darf das frisch Gemerkte nicht mehr löschen (Gutachten Astra, Befund 2).
+let handbetrieb = false;
+
+$('#f').onsubmit = async e => {
+  e.preventDefault();
+  handbetrieb = true;
+  const name = $('#n').value.trim(), pw = $('#p').value;
+  $('#b').disabled = true; msg('Prüfe …');
+  const p = await pruefe(name, pw);
+  $('#b').disabled = false;
+  if (p.erg === 'falsch') return msg('Passwort falsch.', true);
+  if (p.erg !== 'ok') return msg(problem(p), true);
+  if (!$('#m').checked) vergiss();
+  else if (!L.merke(speicher, name, pw)) { msg('Merken geht hier nicht – angemeldet wirst du trotzdem.'); await new Promise(r => setTimeout(r, 1500)); }
+  weiter(name, pw);
+};
+
+(async () => {
+  if (new URLSearchParams(location.search).has('vergessen')) {
+    const ok = vergiss();
+    history.replaceState(null, '', location.origin + '/login');
+    return ok ? msg('Gespeichertes Passwort gelöscht.')
+              : msg('Löschen ging nicht: Der Browser sperrt den Speicher dieser Seite. Bitte in den Chrome-Einstellungen die Website-Daten von ofen.local löschen.', true);
+  }
+  const g = gemerkt();
+  if (!g) return;
+  msg('Melde an …');
+  const p = await pruefe(g.name, g.pw);
+  if (handbetrieb) return;
+  if (p.erg === 'ok') return weiter(g.name, g.pw);
+  if (p.erg === 'falsch') { vergiss(); return msg('Gespeichertes Passwort stimmt nicht mehr. Bitte neu anmelden.', true); }
+  msg(problem(p), true);
+})();
+</script>
+</body>
+</html>

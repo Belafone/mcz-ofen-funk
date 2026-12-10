@@ -1,0 +1,6 @@
+.pio/
+.vscode/
+# ESPHome: WLAN-Zugangsdaten und Build-Ordner nie ins Repo
+secrets.yaml
+.esphome/
+__pycache__/
